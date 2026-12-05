@@ -5,3 +5,5 @@ venv/
 .env
 data/*.db
 .pytest_cache/
+server.log
+.claude/

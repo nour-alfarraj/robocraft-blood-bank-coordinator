@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>Smart Blood Bank Coordinator</title>
+<style>
+  body { font-family: Tahoma, Arial, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; background: #0f1115; color: #e8e8e8; }
+  h1 { font-size: 1.3rem; }
+  .card { background: #1b1e24; border: 1px solid #2d313a; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+  label { display: block; margin: .5rem 0 .2rem; font-size: .9rem; color: #aab; }
+  input, select { width: 100%; box-sizing: border-box; padding: .5rem; border-radius: 4px; border: 1px solid #333; background: #11131a; color: #eee; }
+  button { padding: .55rem 1.1rem; border: none; border-radius: 4px; cursor: pointer; font-size: .95rem; margin-left: .4rem; }
+  .btn-primary { background: #3b6fd6; color: white; }
+  .btn-approve { background: #2fa15a; color: white; }
+  .btn-reject { background: #c43b3b; color: white; }
+  .btn-modify { background: #c99a2e; color: white; }
+  pre { background: #0b0d11; padding: .75rem; border-radius: 6px; overflow-x: auto; direction: ltr; text-align: left; font-size: .82rem; }
+  .status { font-weight: bold; }
+  .status.pending_approval { color: #e0b020; }
+  .status.executed { color: #2fa15a; }
+  .status.rejected { color: #c43b3b; }
+  .status.no_action_needed { color: #888; }
+  .hidden { display: none; }
+  .row { display: flex; gap: .5rem; }
+  .row > div { flex: 1; }
+</style>
+</head>
+<body>
+<h1>Smart Blood Bank Coordinator — واجهة مسؤول بنك الدم</h1>
+
+<div class="card">
+  <h3>١) حدث: نزول مخزون</h3>
+  <div class="row">
+    <div>
+      <label>المستشفى (hospital_id)</label>
+      <select id="hospitalId">
+        <option value="1">1 — Amman</option>
+        <option value="2">2 — Irbid</option>
+        <option value="3">3 — Zarqa</option>
+        <option value="4">4 — Aqaba</option>
+        <option value="5">5 — Salt</option>
+        <option value="6">6 — Mafraq</option>
+        <option value="7">7 — Karak</option>
+        <option value="8">8 — Madaba</option>
+      </select>
+    </div>
+    <div>
+      <label>فصيلة الدم</label>
+      <select id="bloodType">
+        <option>O-</option><option>O+</option><option>A-</option><option>A+</option>
+        <option>B-</option><option>B+</option><option>AB-</option><option>AB+</option>
+      </select>
+    </div>
+  </div>
+  <p><button class="btn-primary" onclick="triggerEvent()">أبلغ عن نزول مخزون</button></p>
+</div>
+
+<div class="card hidden" id="planCard">
+  <h3>٢) الخطة المقترحة</h3>
+  <p>request_id: <b id="reqId"></b> — الحالة: <span class="status" id="statusLabel"></span></p>
+  <pre id="planJson"></pre>
+
+  <div id="approvalBox">
+    <h3>٣) نقطة الموافقة البشرية</h3>
+    <label>اسم المسؤول (approver) — إنجليزي يفضَّل لتفادي مشاكل الترميز</label>
+    <input id="approverName" value="blood-bank-officer">
+    <label>عدد الوحدات عند اختيار "تعديل" فقط</label>
+    <input id="modifiedUnits" type="number" min="1" value="1">
+    <p>
+      <button class="btn-approve" onclick="decide('approve')">موافقة</button>
+      <button class="btn-modify" onclick="decide('modify')">تعديل وتنفيذ</button>
+      <button class="btn-reject" onclick="decide('reject')">رفض</button>
+    </p>
+  </div>
+</div>
+
+<div class="card hidden" id="resultCard">
+  <h3>٤) نتيجة التنفيذ</h3>
+  <pre id="resultJson"></pre>
+</div>
+
+<script>
+let currentRequestId = null;
+
+async function triggerEvent() {
+  const hospital_id = parseInt(document.getElementById('hospitalId').value, 10);
+  const blood_type = document.getElementById('bloodType').value;
+
+  const res = await fetch('/events/stock-drop', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({hospital_id, blood_type})
+  });
+  const data = await res.json();
+
+  document.getElementById('resultCard').classList.add('hidden');
+
+  if (!res.ok) {
+    alert('خطأ: ' + JSON.stringify(data.detail));
+    return;
+  }
+
+  document.getElementById('planCard').classList.remove('hidden');
+  document.getElementById('reqId').textContent = data.request_id;
+  const statusEl = document.getElementById('statusLabel');
+  statusEl.textContent = data.status;
+  statusEl.className = 'status ' + data.status;
+  document.getElementById('planJson').textContent = JSON.stringify(data.plan || data, null, 2);
+
+  currentRequestId = data.request_id;
+  document.getElementById('approvalBox').classList.toggle('hidden', data.status !== 'pending_approval');
+}
+
+async function decide(decision) {
+  if (currentRequestId === null) return;
+  const approver = document.getElementById('approverName').value;
+  const modified_units = decision === 'modify'
+    ? parseInt(document.getElementById('modifiedUnits').value, 10)
+    : null;
+
+  const res = await fetch(`/plans/${currentRequestId}/decision`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({approver, decision, modified_units})
+  });
+  const data = await res.json();
+
+  document.getElementById('resultCard').classList.remove('hidden');
+  document.getElementById('resultJson').textContent = JSON.stringify(data, null, 2);
+
+  if (res.ok) {
+    document.getElementById('approvalBox').classList.add('hidden');
+  }
+}
+</script>
+</body>
+</html>

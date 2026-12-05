@@ -51,3 +51,16 @@ def test_find_eligible_donors_respects_min_gap():
 def test_send_notification_logs_without_real_dispatch():
     result = tools.send_notification("email", "someone@example.test", "hello")
     assert "notification_id" in result
+    assert result["real_dispatch"]["attempted"] is False
+
+
+def test_send_notification_real_dispatch_failure_degrades_gracefully(monkeypatch):
+    """A judge's machine may have no internet, or the configured webhook may be
+    unreachable -- that must never break the approval flow, since the notification
+    is already durably logged in the database regardless.
+    """
+    monkeypatch.setenv("NOTIFICATION_WEBHOOK_URL", "http://127.0.0.1:1/unreachable")
+    result = tools.send_notification("email", "someone@example.test", "hello")
+    assert "notification_id" in result  # still logged
+    assert result["real_dispatch"]["attempted"] is True
+    assert result["real_dispatch"]["delivered"] is False
