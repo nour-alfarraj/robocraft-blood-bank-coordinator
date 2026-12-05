@@ -22,7 +22,7 @@ def _regenerate(scenario="normal", seed=42):
     conn = sqlite3.connect(TEST_DB)
     generate_data.build_schema(conn)
     generate_data.seed_hospitals(conn)
-    hospital_ids = list(range(1, len(generate_data.CITIES) + 1))
+    hospital_ids = list(range(1, len(generate_data.HOSPITALS) + 1))
     generate_data.seed_units(conn, scenario, hospital_ids)
     generate_data.seed_usage(conn, scenario, hospital_ids)
     generate_data.seed_donors(conn)

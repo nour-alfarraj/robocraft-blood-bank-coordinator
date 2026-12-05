@@ -19,17 +19,21 @@ import sqlite3
 from datetime import date, timedelta
 
 BLOOD_TYPES = ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"]
-CITIES = [
-    ("Amman", 31.9539, 35.9106),
-    ("Irbid", 32.5556, 35.8500),
-    ("Zarqa", 32.0728, 36.0876),
-    ("Aqaba", 29.5267, 35.0078),
-    ("Salt", 32.0392, 35.7272),
-    ("Mafraq", 32.3431, 36.2085),
-    ("Karak", 31.1853, 35.7047),
-    ("Madaba", 31.7167, 35.7944),
+
+# Multiple hospitals per major city (roughly population-weighted: Amman > Zarqa/Irbid > Aqaba),
+# with real nearby coordinates -- so "surplus transfer" realistically favors a hospital a few
+# kilometres away in the same city over one in a different governorate entirely.
+HOSPITALS = [
+    ("Amman North Hospital", "Amman", 31.9800, 35.8950),
+    ("Amman East Hospital", "Amman", 31.9450, 35.9450),
+    ("Amman General Hospital", "Amman", 31.9539, 35.9106),
+    ("Zarqa General Hospital", "Zarqa", 32.0728, 36.0876),
+    ("Zarqa East Hospital", "Zarqa", 32.0900, 36.1050),
+    ("Irbid General Hospital", "Irbid", 32.5556, 35.8500),
+    ("Irbid North Hospital", "Irbid", 32.5750, 35.8450),
+    ("Aqaba General Hospital", "Aqaba", 29.5267, 35.0078),
 ]
-REGIONS = [c[0] for c in CITIES]
+REGIONS = sorted(set(city for _, city, _, _ in HOSPITALS))
 
 
 def build_schema(conn):
@@ -40,8 +44,8 @@ def build_schema(conn):
 
 def seed_hospitals(conn):
     rows = []
-    for i, (city, lat, lon) in enumerate(CITIES, start=1):
-        rows.append((i, f"{city} General Hospital", city, lat, lon, random.randint(8, 15)))
+    for i, (name, city, lat, lon) in enumerate(HOSPITALS, start=1):
+        rows.append((i, name, city, lat, lon, random.randint(8, 15)))
     conn.executemany(
         "INSERT INTO hospitals (id, name, city, lat, lon, min_stock_threshold) VALUES (?,?,?,?,?,?)",
         rows,
@@ -123,7 +127,7 @@ def main():
     conn = sqlite3.connect(args.out)
     build_schema(conn)
     seed_hospitals(conn)
-    hospital_ids = list(range(1, len(CITIES) + 1))
+    hospital_ids = list(range(1, len(HOSPITALS) + 1))
     seed_units(conn, args.scenario, hospital_ids)
     seed_usage(conn, args.scenario, hospital_ids)
     seed_donors(conn)
