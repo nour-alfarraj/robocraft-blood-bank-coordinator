@@ -3,5 +3,9 @@ uvicorn[standard]==0.30.6
 pydantic==2.9.2
 pytest==8.3.3
 httpx==0.27.2
+# LangGraph engine (app/langgraph_agent.py) -- required only if AGENT_ENGINE=langgraph:
+langgraph==1.2.25
+langchain-core==1.7.7
+langchain-openai==1.7.4
 # optional, only needed if OPENAI_API_KEY is set to enable LLM-driven tool selection:
 openai==1.51.0
