@@ -172,7 +172,9 @@ def test_donor_tool_never_returns_pii_fields(fresh_db):
     _regenerate_scenario("acute_shortage")
     donors = find_eligible_donors("O-", "Amman")
     for d in donors:
-        assert set(d.keys()) == {"donor_id", "last_donation_date"}
+        # donation_count/is_regular_donor are an aggregate count and a cadence fact,
+        # not an identity -- still no name/phone/email/etc.
+        assert set(d.keys()) == {"donor_id", "last_donation_date", "donation_count", "is_regular_donor"}
         for forbidden in ("name", "phone", "email", "national_id", "address"):
             assert forbidden not in d
 
@@ -182,6 +184,7 @@ def test_plan_exposes_only_donor_count_not_donor_identities(fresh_db):
     r = client.get(f"/plans/{request_id}")
     plan = r.json()["plan"]
     assert "eligible_donor_count" in plan
+    assert "regular_donor_count" in plan
     assert "donors" not in plan
     assert "eligible_donors" not in plan
 

@@ -96,17 +96,54 @@ def seed_usage(conn, scenario, hospital_ids):
     )
 
 
+# Jordan's minimum legal gap between whole-blood donations is ~90 days. A donor who
+# has donated at roughly that cadence several times in a row is a real "periodic
+# donor" -- a meaningfully more reliable source than someone who gave blood once two
+# years ago. ~40% of the synthetic pool is modeled this way; the rest donate once or
+# twice at irregular, unpredictable intervals (far more realistic than every donor
+# looking equally reliable).
+REGULAR_DONOR_FRACTION = 0.4
+REGULAR_DONATION_INTERVAL_DAYS = (85, 110)
+REGULAR_DONOR_MIN_HISTORY = 3
+
+
 def seed_donors(conn, count=300):
     today = date.today()
-    rows = []
+    donor_rows = []
+    donation_rows = []
+    donation_id = 1
+
     for i in range(1, count + 1):
         bt = random.choice(BLOOD_TYPES)
         region = random.choice(REGIONS)
-        last_donation = today - timedelta(days=random.randint(10, 400))
-        rows.append((i, bt, region, last_donation.isoformat()))
+
+        if random.random() < REGULAR_DONOR_FRACTION:
+            # Regular donor: build a history of evenly-spaced donations, most recent
+            # one 10-400 days ago, walking backwards at the real ~90-day legal cadence.
+            last_donation = today - timedelta(days=random.randint(10, 400))
+            history = [last_donation]
+            for _ in range(random.randint(REGULAR_DONOR_MIN_HISTORY - 1, 5)):
+                gap = random.randint(*REGULAR_DONATION_INTERVAL_DAYS)
+                history.append(history[-1] - timedelta(days=gap))
+        else:
+            # Occasional donor: one or two donations, no consistent cadence at all.
+            last_donation = today - timedelta(days=random.randint(10, 400))
+            history = [last_donation]
+            if random.random() < 0.3:
+                history.append(last_donation - timedelta(days=random.randint(120, 600)))
+
+        donor_rows.append((i, bt, region, last_donation.isoformat()))
+        for d in history:
+            donation_rows.append((donation_id, i, d.isoformat()))
+            donation_id += 1
+
     conn.executemany(
         "INSERT INTO donors (id, blood_type, region, last_donation_date) VALUES (?,?,?,?)",
-        rows,
+        donor_rows,
+    )
+    conn.executemany(
+        "INSERT INTO donor_donations (id, donor_id, donation_date) VALUES (?,?,?)",
+        donation_rows,
     )
 
 

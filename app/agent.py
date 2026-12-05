@@ -23,6 +23,7 @@ import os
 
 from app.db import get_conn
 from app.tools import (
+    DONATION_PROCESSING_HOURS,
     ToolError,
     find_eligible_donors,
     find_surplus_hospitals,
@@ -78,6 +79,8 @@ def run_coordinator(hospital_id: int, blood_type: str) -> dict:
         donors = find_eligible_donors(blood_type, region)
         trace.append({"step": "find_eligible_donors", "result": donors})
 
+    regular_donor_count = sum(1 for d in donors if d["is_regular_donor"])
+
     plan = {
         "proposed_action": source,
         "hospital_id": hospital_id,
@@ -85,7 +88,8 @@ def run_coordinator(hospital_id: int, blood_type: str) -> dict:
         "units_needed": units_needed,
         "surplus_candidate": chosen_hospital,
         "eligible_donor_count": len(donors),
-        "justification": _build_justification(stock, usage, surplus, donors, source),
+        "regular_donor_count": regular_donor_count,
+        "justification": _build_justification(stock, usage, surplus, donors, regular_donor_count, source),
         "alternatives": _build_alternatives(surplus, donors, source),
         "risks": _build_risks(stock, source),
     }
@@ -97,7 +101,7 @@ def run_coordinator(hospital_id: int, blood_type: str) -> dict:
     return {"request_id": request_id, "status": "pending_approval", "plan": plan, "trace": trace}
 
 
-def _build_justification(stock, usage, surplus, donors, source):
+def _build_justification(stock, usage, surplus, donors, regular_donor_count, source):
     parts = [
         f"الوحدات المتاحة = {stock['available_units']} (الحد الأدنى {stock['min_stock_threshold']})",
         f"الاستهلاك المتوقع خلال ٧٢ ساعة = {usage['expected_units_needed']} وحدة",
@@ -105,7 +109,10 @@ def _build_justification(stock, usage, surplus, donors, source):
     if source == "surplus_transfer":
         parts.append(f"يوجد {len(surplus)} مستشفى لديه فائض يغطي النقص")
     else:
-        parts.append(f"لا يوجد فائض كافٍ بالمستشفيات الأخرى؛ تم تحديد {len(donors)} متبرع مؤهل")
+        parts.append(
+            f"لا يوجد فائض كافٍ بالمستشفيات الأخرى؛ تم تحديد {len(donors)} متبرع مؤهل "
+            f"({regular_donor_count} منهم متبرع دوري بسجل تبرعات منتظم، أعلى احتمالية استجابة)"
+        )
     return "؛ ".join(parts)
 
 
@@ -126,6 +133,10 @@ def _build_risks(stock, source):
         risks.append(f"{len(stock['expiring_soon_unit_ids'])} وحدة بهذا المستشفى تنتهي صلاحيتها خلال ٥ أيام")
     if source == "donor_appeal":
         risks.append("نداء المتبرعين يعتمد على زمن استجابة فعلي بالواقع، غير مضمون خلال ٧٢ ساعة")
+        risks.append(
+            f"حتى مع استجابة فورية، الوحدة المتبرَّعة تحتاج ~{DONATION_PROCESSING_HOURS} ساعة "
+            "فحص ومعالجة قبل أن تصبح متاحة فعليًا للاستخدام"
+        )
     return risks or ["لا توجد مخاطر محددة"]
 
 

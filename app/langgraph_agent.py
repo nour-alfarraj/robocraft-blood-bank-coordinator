@@ -97,6 +97,7 @@ def node_draft_plan(state: CoordinatorState) -> CoordinatorState:
     total_surplus = sum(h["surplus_units"] for h in surplus)
     source = "surplus_transfer" if (surplus and total_surplus >= state["units_needed"]) else "donor_appeal"
     chosen_hospital = surplus[0] if source == "surplus_transfer" else None
+    regular_donor_count = sum(1 for d in donors if d["is_regular_donor"])
 
     plan = {
         "proposed_action": source,
@@ -105,7 +106,10 @@ def node_draft_plan(state: CoordinatorState) -> CoordinatorState:
         "units_needed": state["units_needed"],
         "surplus_candidate": chosen_hospital,
         "eligible_donor_count": len(donors),
-        "justification": agent._build_justification(state["stock"], state["usage"], surplus, donors, source),
+        "regular_donor_count": regular_donor_count,
+        "justification": agent._build_justification(
+            state["stock"], state["usage"], surplus, donors, regular_donor_count, source
+        ),
         "alternatives": agent._build_alternatives(surplus, donors, source),
         "risks": agent._build_risks(state["stock"], source),
     }

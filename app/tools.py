@@ -18,6 +18,16 @@ ToolError = RuntimeError
 # priority rule.
 BLOOD_TYPE_CRITICALITY = {"O-": 0, "O+": 1, "A-": 2, "B-": 3, "AB-": 4, "A+": 5, "B+": 6, "AB+": 7}
 
+# A regular/periodic donor (>=3 donations on file) responds faster and more
+# predictably to an appeal than a one-time donor -- see data/generate_data.py's
+# REGULAR_DONOR_FRACTION for how the synthetic history is built.
+REGULAR_DONOR_MIN_DONATIONS = 3
+
+# Even a donor who shows up immediately doesn't yield a usable unit immediately:
+# real screening + testing takes time before a donated unit can be released for
+# use. This is a fixed, realistic estimate, not a guess made per-plan.
+DONATION_PROCESSING_HOURS = 48
+
 
 def get_stock(hospital_id: int, blood_type: str) -> dict:
     """Reads available units and their expiry dates for one hospital/blood type."""
@@ -143,16 +153,30 @@ def find_eligible_donors(blood_type: str, region: str, min_days_since_last_donat
     """Fixed, pre-set eligibility rule (blood type + region + time since last donation).
     This is a deterministic database query, not an LLM opinion -- matches the proposal's
     explicit requirement that eligibility rules are not decided by the model.
+
+    Also reports each donor's donation_count and whether they're a regular/periodic
+    donor (>=REGULAR_DONOR_MIN_DONATIONS on file) -- a count and a cadence fact, not
+    an identity, so this stays consistent with the no-PII donor policy.
     """
     cutoff = (date.today() - timedelta(days=min_days_since_last_donation)).isoformat()
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, last_donation_date FROM donors "
-            "WHERE blood_type=? AND region=? AND last_donation_date <= ? "
-            "ORDER BY last_donation_date ASC",
+            "SELECT d.id, d.last_donation_date, COUNT(dd.id) AS donation_count "
+            "FROM donors d LEFT JOIN donor_donations dd ON dd.donor_id = d.id "
+            "WHERE d.blood_type=? AND d.region=? AND d.last_donation_date <= ? "
+            "GROUP BY d.id "
+            "ORDER BY d.last_donation_date ASC",
             (blood_type, region, cutoff),
         ).fetchall()
-    return [{"donor_id": r["id"], "last_donation_date": r["last_donation_date"]} for r in rows]
+    return [
+        {
+            "donor_id": r["id"],
+            "last_donation_date": r["last_donation_date"],
+            "donation_count": r["donation_count"],
+            "is_regular_donor": r["donation_count"] >= REGULAR_DONOR_MIN_DONATIONS,
+        }
+        for r in rows
+    ]
 
 
 def update_records(request_id: int, hospital_id: int, blood_type: str, units: int, source: str) -> dict:

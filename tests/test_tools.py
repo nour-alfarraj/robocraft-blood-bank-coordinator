@@ -48,6 +48,20 @@ def test_find_eligible_donors_respects_min_gap():
         assert isinstance(d["donor_id"], int)
 
 
+def test_find_eligible_donors_reports_regular_donor_status():
+    """A donor with a real donation history (>=3 donations on file) is flagged as
+    regular/periodic -- this is what lets the system distinguish a reliable repeat
+    donor from a one-time donor instead of treating every eligible donor as equally
+    likely to respond (data/generate_data.py seeds ~40% of donors this way).
+    """
+    donors = tools.find_eligible_donors("O-", "Amman", min_days_since_last_donation=10)
+    assert donors, "expected at least one eligible donor for this seed"
+    for d in donors:
+        assert d["donation_count"] >= 1
+        assert d["is_regular_donor"] == (d["donation_count"] >= tools.REGULAR_DONOR_MIN_DONATIONS)
+    assert any(d["is_regular_donor"] for d in donors)
+
+
 def test_send_notification_logs_without_real_dispatch():
     result = tools.send_notification("email", "someone@example.test", "hello")
     assert "notification_id" in result

@@ -362,7 +362,7 @@ async function triggerEvent() {
     document.getElementById('actionSubtitle').textContent =
       plan.proposed_action === 'surplus_transfer' && plan.surplus_candidate
         ? `من ${plan.surplus_candidate.hospital_name} (${plan.surplus_candidate.distance_km} كم، فائض ${plan.surplus_candidate.surplus_units} وحدة)`
-        : `${plan.eligible_donor_count} متبرع مؤهل تم تحديده`;
+        : `${plan.eligible_donor_count} متبرع مؤهل تم تحديده (${plan.regular_donor_count} منهم متبرع دوري منتظم)`;
 
     document.getElementById('unitsNeeded').textContent = plan.units_needed;
     document.getElementById('bloodHospital').textContent = `${plan.blood_type} — مستشفى #${plan.hospital_id}`;

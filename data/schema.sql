@@ -35,6 +35,15 @@ CREATE TABLE IF NOT EXISTS donors (
     last_donation_date TEXT NOT NULL
 );
 
+-- Full donation history per donor (still just donor_id + date, no identity fields).
+-- This is what lets the system tell a regular/periodic donor apart from a one-time
+-- donor, instead of only knowing each donor's single most recent donation date.
+CREATE TABLE IF NOT EXISTS donor_donations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    donor_id INTEGER NOT NULL REFERENCES donors(id),
+    donation_date TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     hospital_id INTEGER NOT NULL REFERENCES hospitals(id),
