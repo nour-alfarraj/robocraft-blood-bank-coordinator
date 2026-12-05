@@ -6,7 +6,7 @@ import pytest
 
 from app import agent
 from app.db import get_conn
-from app.tools import ToolError
+from app.tools import ToolError, rank_pending_requests
 
 
 def _regenerate_scenario(scenario):
@@ -76,6 +76,28 @@ def test_cannot_approve_twice():
 
     with pytest.raises(ToolError):
         agent.approve_plan(request_id, approver="dr.officer", decision="approve")
+
+
+def test_rank_pending_requests_prioritizes_critical_blood_type_first(fresh_db):
+    """Phase 1 proposal's priority rule: when more than one request is pending at
+    once, the most critical blood type (O-) must be ranked before a less critical
+    one, all else being a genuine emergency stock-drop (no "scheduled" request
+    type exists in this system to rank against, per rank_pending_requests' own
+    docstring).
+    """
+    _regenerate_scenario("acute_shortage")
+    o_neg = agent.run_coordinator(hospital_id=1, blood_type="O-")
+    ab_plus = agent.run_coordinator(hospital_id=2, blood_type="AB+")
+
+    if o_neg["status"] != "pending_approval" or ab_plus["status"] != "pending_approval":
+        pytest.skip("scenario/seed did not produce two simultaneous pending requests")
+
+    ranked = rank_pending_requests()
+    request_ids_in_order = [r["request_id"] for r in ranked]
+
+    assert request_ids_in_order.index(o_neg["request_id"]) < request_ids_in_order.index(
+        ab_plus["request_id"]
+    )
 
 
 def test_modify_rejects_units_beyond_realistic_supply():

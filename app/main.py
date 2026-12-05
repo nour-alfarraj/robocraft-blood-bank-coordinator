@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import agent
 from app.guardrails import ApprovalDecision, StockDropEvent
-from app.tools import ToolError
+from app.tools import ToolError, rank_pending_requests
 
 ENGINE = os.environ.get("AGENT_ENGINE", "deterministic")
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
@@ -62,6 +62,15 @@ def stock_drop(event: StockDropEvent):
         return agent.run_coordinator(event.hospital_id, event.blood_type)
     except ToolError as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.get("/requests/pending/priority")
+def pending_priority():
+    """Priority order across all currently pending_approval requests -- the
+    proposal's stated rule (blood-type criticality, time to depletion, expiry
+    urgency) for when more than one shortage needs attention at once.
+    """
+    return {"ranked_requests": rank_pending_requests()}
 
 
 @app.get("/plans/{request_id}")

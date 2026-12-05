@@ -12,6 +12,12 @@ from app.db import get_conn
 
 ToolError = RuntimeError
 
+# Lower = more urgent. O- is the universal red-cell donor type and carries the
+# highest emergency demand pressure in practice; AB+ the lowest. This is the
+# "blood type criticality" factor from the team's Phase 1 proposal's stated
+# priority rule.
+BLOOD_TYPE_CRITICALITY = {"O-": 0, "O+": 1, "A-": 2, "B-": 3, "AB-": 4, "A+": 5, "B+": 6, "AB+": 7}
+
 
 def get_stock(hospital_id: int, blood_type: str) -> dict:
     """Reads available units and their expiry dates for one hospital/blood type."""
@@ -106,6 +112,7 @@ def find_surplus_hospitals(blood_type: str, exclude_hospital_id: int, min_surplu
                 continue
             distance = _haversine_km(origin["lat"], origin["lon"], h["lat"], h["lon"])
             nearest_expiry = min((date.fromisoformat(u["expiry_date"]) for u in units), default=None)
+            days_to_nearest_expiry = (nearest_expiry - date.today()).days if nearest_expiry else None
             results.append(
                 {
                     "hospital_id": h["id"],
@@ -113,10 +120,22 @@ def find_surplus_hospitals(blood_type: str, exclude_hospital_id: int, min_surplu
                     "surplus_units": surplus,
                     "distance_km": round(distance, 1),
                     "nearest_expiry": nearest_expiry.isoformat() if nearest_expiry else None,
+                    "_days_to_nearest_expiry": days_to_nearest_expiry,
                 }
             )
 
-    results.sort(key=lambda r: (-r["surplus_units"], r["distance_km"]))
+    # Surplus adequacy first, then distance, then prefer the source whose stock is
+    # closer to expiring (use it before it's wasted) -- matches the proposal's
+    # stated ranking: "الكمية والمسافة وقرب الانتهاء".
+    results.sort(
+        key=lambda r: (
+            -r["surplus_units"],
+            r["distance_km"],
+            r["_days_to_nearest_expiry"] if r["_days_to_nearest_expiry"] is not None else float("inf"),
+        )
+    )
+    for r in results:
+        del r["_days_to_nearest_expiry"]
     return results
 
 
@@ -210,3 +229,56 @@ def send_notification(channel: str, recipient: str, message: str, request_id: in
         "message": message,
         "real_dispatch": dispatch,
     }
+
+
+def rank_pending_requests() -> list:
+    """Priority ranking across every currently pending_approval request, per the
+    priority rule stated in the Phase 1 proposal: (1) severity -- emergency before
+    scheduled; (2) most critical blood type; (3) time remaining before depletion;
+    (4) proximity of a surplus source / closeness to expiry.
+
+    Factor (1) does not apply here: every request in this system is created from
+    the same "stock below threshold or expiring soon" event, there is no separate
+    "scheduled" request type to rank against, so all requests are equally
+    emergency-grade at the type level. Ranking below applies factors (2)-(4),
+    which do distinguish real pending requests from one another.
+    """
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, hospital_id, blood_type FROM requests WHERE status='pending_approval' "
+            "ORDER BY id"
+        ).fetchall()
+
+    ranked = []
+    for r in rows:
+        stock = get_stock(r["hospital_id"], r["blood_type"])
+        try:
+            usage = get_expected_usage(r["hospital_id"], r["blood_type"], horizon_hours=24)
+            hourly_usage = usage["expected_units_needed"] / 24
+        except ToolError:
+            hourly_usage = 0
+
+        hours_to_depletion = (
+            round(stock["available_units"] / hourly_usage, 1) if hourly_usage > 0 else None
+        )
+        expiring_soon_count = len(stock["expiring_soon_unit_ids"])
+
+        ranked.append(
+            {
+                "request_id": r["id"],
+                "hospital_id": r["hospital_id"],
+                "blood_type": r["blood_type"],
+                "hours_to_depletion": hours_to_depletion,
+                "expiring_soon_count": expiring_soon_count,
+                "_sort_key": (
+                    BLOOD_TYPE_CRITICALITY.get(r["blood_type"], 99),
+                    hours_to_depletion if hours_to_depletion is not None else float("inf"),
+                    -expiring_soon_count,
+                ),
+            }
+        )
+
+    ranked.sort(key=lambda x: x["_sort_key"])
+    for r in ranked:
+        del r["_sort_key"]
+    return ranked
