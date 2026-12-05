@@ -207,5 +207,6 @@ def send_notification(channel: str, recipient: str, message: str, request_id: in
         "notification_id": notification_id,
         "channel": channel,
         "recipient": recipient,
+        "message": message,
         "real_dispatch": dispatch,
     }

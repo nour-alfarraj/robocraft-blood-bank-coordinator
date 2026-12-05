@@ -207,20 +207,26 @@ def approve_plan(request_id: int, approver: str, decision: str, modified_units: 
             channel="email",
             recipient=f"blood-bank-officer+hospital-{plan['hospital_id']}@example.test",
             message=(
-                f"Approved: transfer {units} unit(s) of {plan['blood_type']} from "
-                f"{plan['surplus_candidate']['hospital_name']} to hospital {plan['hospital_id']}."
+                f"تمت الموافقة: نقل {units} وحدة من {plan['blood_type']} من "
+                f"{plan['surplus_candidate']['hospital_name']} إلى مستشفى #{plan['hospital_id']}."
             ),
             request_id=request_id,
         )
     else:
         with get_conn() as conn:
             conn.execute("UPDATE requests SET status='executed' WHERE id=?", (request_id,))
+            region = conn.execute(
+                "SELECT city FROM hospitals WHERE id=?", (plan["hospital_id"],)
+            ).fetchone()["city"]
         notif = send_notification(
             channel="email",
             recipient=f"donor-coordinator+hospital-{plan['hospital_id']}@example.test",
             message=(
-                f"Approved: launch donor appeal for {units} unit(s) of {plan['blood_type']} "
-                f"to {plan['eligible_donor_count']} eligible donors near hospital {plan['hospital_id']}."
+                f"تمت الموافقة: إطلاق نداء متبرعين لـ{units} وحدة من {plan['blood_type']} "
+                f"لمستشفى #{plan['hospital_id']} (منطقة {region}) — {plan['eligible_donor_count']} "
+                f"متبرع مؤهل حسب فصيلة الدم والمنطقة وفارق زمني ≥56 يومًا منذ آخر تبرع. "
+                f"التواصل الفعلي مع المتبرعين يتم عبر نظام تنسيق التبرع الخاص بالمستشفى، الذي "
+                f"يحتفظ ببيانات التواصل الحقيقية خارج نطاق هذا النظام."
             ),
             request_id=request_id,
         )
