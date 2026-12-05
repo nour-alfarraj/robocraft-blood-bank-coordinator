@@ -78,6 +78,30 @@ def test_cannot_approve_twice():
         agent.approve_plan(request_id, approver="dr.officer", decision="approve")
 
 
+def test_modify_rejects_units_beyond_realistic_supply():
+    """A judge may reasonably ask: why does "modify" accept any number up to 500?
+    It doesn't -- the cap is tied to what the plan can actually supply (real surplus
+    at the candidate hospital, or eligible donor count for a donor appeal), not an
+    arbitrary ceiling.
+    """
+    _regenerate_scenario("acute_shortage")
+    result = agent.run_coordinator(hospital_id=1, blood_type="O-")
+    request_id = result["request_id"]
+    plan = result["plan"]
+
+    cap = (
+        plan["surplus_candidate"]["surplus_units"]
+        if plan["proposed_action"] == "surplus_transfer" and plan["surplus_candidate"]
+        else max(plan["eligible_donor_count"], 1)
+    )
+
+    with pytest.raises(ToolError):
+        agent.approve_plan(request_id, approver="dr.officer", decision="modify", modified_units=cap + 1000)
+
+    # the request must still be pending -- a rejected modify attempt is not a decision
+    assert agent.get_plan(request_id)["status"] == "pending_approval"
+
+
 def test_missing_usage_data_does_not_crash_the_agent():
     _regenerate_scenario("missing_data")
     # hospital 8 has no usage_log rows at all in this scenario

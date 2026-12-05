@@ -264,6 +264,7 @@
     <div id="modifyRow">
       <label>عدد الوحدات عند اختيار "تعديل" فقط</label>
       <input id="modifiedUnits" type="number" min="1" value="1">
+      <div id="unitsHint" style="font-size:.78rem; color:var(--muted); margin-top:.3rem;"></div>
     </div>
     <div class="btn-group">
       <button class="btn-approve" onclick="decide('approve')">✓ موافقة</button>
@@ -327,7 +328,7 @@ async function triggerEvent() {
   document.getElementById('resultCard').classList.add('hidden');
 
   if (!res.ok) {
-    alert('خطأ: ' + JSON.stringify(data.detail));
+    alert('خطأ: ' + (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)));
     return;
   }
 
@@ -379,6 +380,17 @@ async function triggerEvent() {
       risksList.appendChild(li);
     });
 
+    const cap = plan.proposed_action === 'surplus_transfer' && plan.surplus_candidate
+      ? plan.surplus_candidate.surplus_units
+      : Math.max(plan.eligible_donor_count, 1);
+    const unitsInput = document.getElementById('modifiedUnits');
+    unitsInput.max = cap;
+    unitsInput.value = Math.min(plan.units_needed, cap);
+    document.getElementById('unitsHint').textContent =
+      plan.proposed_action === 'surplus_transfer'
+        ? `الحد الأقصى الواقعي: ${cap} وحدة (الفائض الفعلي بالمستشفى المصدر)`
+        : `الحد الأقصى الواقعي: ${cap} وحدة (بعدد المتبرعين المؤهلين تقريبًا)`;
+
     document.getElementById('modifyRow').classList.toggle('hidden', plan.proposed_action !== 'surplus_transfer' && plan.proposed_action !== 'donor_appeal');
     approvalBox.classList.toggle('hidden', data.status !== 'pending_approval');
     setStepDot(data.status === 'pending_approval' ? 3 : 2);
@@ -422,7 +434,7 @@ async function decide(decision) {
       : `تم تسجيل القرار: ${data.status}`;
   } else {
     banner.className = 'result-banner err';
-    banner.textContent = '✕ فشل: ' + JSON.stringify(data.detail);
+    banner.textContent = '✕ فشل: ' + (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
   }
 
   document.getElementById('resultJson').textContent = JSON.stringify(data, null, 2);

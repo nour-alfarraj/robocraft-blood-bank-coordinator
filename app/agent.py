@@ -99,34 +99,34 @@ def run_coordinator(hospital_id: int, blood_type: str) -> dict:
 
 def _build_justification(stock, usage, surplus, donors, source):
     parts = [
-        f"available units = {stock['available_units']} (below threshold {stock['min_stock_threshold']})",
-        f"expected demand over 72h = {usage['expected_units_needed']} units",
+        f"الوحدات المتاحة = {stock['available_units']} (الحد الأدنى {stock['min_stock_threshold']})",
+        f"الاستهلاك المتوقع خلال ٧٢ ساعة = {usage['expected_units_needed']} وحدة",
     ]
     if source == "surplus_transfer":
-        parts.append(f"{len(surplus)} hospital(s) have surplus that can cover the gap")
+        parts.append(f"يوجد {len(surplus)} مستشفى لديه فائض يغطي النقص")
     else:
-        parts.append(f"no sufficient hospital surplus found; {len(donors)} eligible donors identified")
-    return "; ".join(parts)
+        parts.append(f"لا يوجد فائض كافٍ بالمستشفيات الأخرى؛ تم تحديد {len(donors)} متبرع مؤهل")
+    return "؛ ".join(parts)
 
 
 def _build_alternatives(surplus, donors, source):
     alts = []
     if source == "surplus_transfer" and len(surplus) > 1:
-        alts.append(f"transfer from {surplus[1]['hospital_name']} instead (next best match)")
+        alts.append(f"النقل من {surplus[1]['hospital_name']} بدلًا من ذلك (ثاني أفضل خيار)")
     if source == "donor_appeal":
-        alts.append("widen search radius to neighbouring regions if donor count is insufficient")
+        alts.append("توسيع نطاق البحث لمناطق مجاورة إذا كان عدد المتبرعين غير كافٍ")
     if not alts:
-        alts.append("no alternative source currently available")
+        alts.append("لا يوجد مصدر بديل متاح حاليًا")
     return alts
 
 
 def _build_risks(stock, source):
     risks = []
     if stock["expiring_soon_unit_ids"]:
-        risks.append(f"{len(stock['expiring_soon_unit_ids'])} unit(s) at this hospital expire within 5 days")
+        risks.append(f"{len(stock['expiring_soon_unit_ids'])} وحدة بهذا المستشفى تنتهي صلاحيتها خلال ٥ أيام")
     if source == "donor_appeal":
-        risks.append("donor appeal depends on real-world response time, not guaranteed within 72h")
-    return risks or ["none identified"]
+        risks.append("نداء المتبرعين يعتمد على زمن استجابة فعلي بالواقع، غير مضمون خلال ٧٢ ساعة")
+    return risks or ["لا توجد مخاطر محددة"]
 
 
 def _create_request(hospital_id, blood_type, units_needed, status, plan=None):
@@ -167,6 +167,18 @@ def approve_plan(request_id: int, approver: str, decision: str, modified_units: 
         raise ToolError(f"request {request_id} is not pending approval (status={request['status']})")
 
     plan = request["plan"]
+
+    if decision == "modify" and modified_units is not None:
+        if plan["proposed_action"] == "surplus_transfer" and plan.get("surplus_candidate"):
+            cap = plan["surplus_candidate"]["surplus_units"]
+        else:
+            cap = max(plan.get("eligible_donor_count", 0), 1)
+        if modified_units > cap:
+            raise ToolError(
+                f"العدد المعدَّل ({modified_units}) يتجاوز ما يمكن توفيره فعليًا بهذه الخطة "
+                f"(الحد الأقصى الواقعي: {cap} وحدة)"
+            )
+
     _log(request_id, "decision_received", {"approver": approver, "decision": decision, "modified_units": modified_units})
 
     with get_conn() as conn:
