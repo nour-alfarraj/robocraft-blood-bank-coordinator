@@ -27,6 +27,10 @@ class StockDropEvent(BaseModel):
         return v
 
 
+MAX_APPROVER_LEN = 100
+MAX_UNITS = 500  # far above any realistic single-request transfer; blocks nonsense/abuse values
+
+
 class ApprovalDecision(BaseModel):
     approver: str
     decision: str
@@ -44,4 +48,20 @@ class ApprovalDecision(BaseModel):
     def check_approver(cls, v):
         if not v or not v.strip():
             raise ValueError("approver name is required for the audit log")
+        if len(v) > MAX_APPROVER_LEN:
+            raise ValueError(f"approver name must be at most {MAX_APPROVER_LEN} characters")
+        # The approver field is free text stored verbatim in the audit log for human
+        # readability. It is never interpolated into a prompt, a shell command, or a
+        # SQL string (sqlite3 parameter binding is used everywhere in app/tools.py),
+        # so it cannot act as an instruction-injection or SQL-injection vector. We still
+        # reject raw control characters to keep the audit log clean and unambiguous.
+        if any(ord(ch) < 32 for ch in v if ch not in ("\t",)):
+            raise ValueError("approver name must not contain control characters")
+        return v
+
+    @field_validator("modified_units")
+    @classmethod
+    def check_modified_units(cls, v):
+        if v is not None and not (0 < v <= MAX_UNITS):
+            raise ValueError(f"modified_units must be between 1 and {MAX_UNITS}")
         return v
